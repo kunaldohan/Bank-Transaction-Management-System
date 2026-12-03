@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BankFlow</title>
+  <style>
+    body { max-width: 38rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
+    section { border-top: 1px solid #ccc; margin-top: 1.5rem; }
+    label { display: block; margin-top: .75rem; }
+    input, button { font: inherit; padding: .4rem; margin: .25rem .25rem .25rem 0; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>BankFlow</h1>
+    <p>Use fictional names and money in this local demo.</p>
+
+    <section>
+      <h2>Create an account</h2>
+      <form id="create">
+        <label for="name">Customer name</label>
+        <input id="name" required>
+        <button type="submit">Create account</button>
+      </form>
+    </section>
+
+    <section>
+      <h2>Manage an account</h2>
+      <form id="manage">
+        <label for="account">Account ID</label>
+        <input id="account" inputmode="numeric" pattern="[1-9][0-9]*" required>
+        <div>
+          <button type="submit" value="balance">Check balance</button>
+          <button type="submit" value="transactions">View history</button>
+        </div>
+        <label for="amount">Amount in whole rupees</label>
+        <input id="amount" inputmode="numeric">
+        <div>
+          <button type="submit" value="deposit">Deposit</button>
+          <button type="submit" value="withdraw">Withdraw</button>
+        </div>
+      </form>
+    </section>
+
+    <section>
+      <h2>Result</h2>
+      <p>Balances and history amounts are shown in paise.</p>
+      <pre id="result" role="status">Submit a form to see the result.</pre>
+    </section>
+    <p><a href="/docs">Swagger UI</a></p>
+  </main>
+
+  <script>
+    const create = document.getElementById("create");
+    const manage = document.getElementById("manage");
+    const account = document.getElementById("account");
+    const result = document.getElementById("result");
+
+    // use the same api as swagger and display the response without treating it as html
+    async function sendRequest(path, body) {
+      const buttons = document.querySelectorAll("button");
+      for (const button of buttons) button.disabled = true;
+      result.textContent = "Loading…";
+      const options = body === undefined ? {} : {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      };
+
+      try {
+        const response = await fetch(path, options);
+        const data = await response.text();
+        if (response.ok) {
+          // show the original json so large integer values stay exact
+          result.textContent = data === "[]" ? "No transactions yet." : data;
+          return data;
+        }
+        const error = JSON.parse(data).detail;
+        const message = Array.isArray(error) ? error[0].msg : error;
+        result.textContent = message || "The request could not be completed.";
+      } catch {
+        result.textContent = "The request could not be completed.";
+      } finally {
+        for (const button of buttons) button.disabled = false;
+      }
+    }
+
+    create.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const name = document.getElementById("name").value;
+      const data = await sendRequest("/accounts", { name });
+      if (data) account.value = JSON.parse(data).id;
+    });
+
+    manage.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const action = event.submitter?.value || "balance";
+      const path = "/accounts/" + account.value;
+
+      if (action === "deposit" || action === "withdraw") {
+        const input = document.getElementById("amount").value.trim();
+        const amount = Number(input);
+        if (!/^[0-9]+$/.test(input) || !Number.isSafeInteger(amount) || amount < 1) {
+          result.textContent = "Enter a positive whole number of rupees.";
+          return;
+        }
+        sendRequest(path + "/" + action, { amount });
+      } else {
+        sendRequest(action === "transactions" ? path + "/transactions" : path);
+      }
+    });
+  </script>
+</body>
+</html>

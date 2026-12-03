@@ -20,6 +20,8 @@ Python runs the code. FastAPI defines the endpoints and serves Swagger UI. Pydan
 Swagger UI → Uvicorn → FastAPI endpoints (main.py) → sqlite3 (database.py) → bank.db
 ```
 
+The basic browser page in `index.html` calls the same five endpoints as Swagger UI.
+
 ## Application data flow
 
 1. The client sends an HTTP request. FastAPI matches the method and path to a function.
@@ -73,6 +75,10 @@ If PowerShell blocks activation, use the virtual environment's Python directly.
 ```
 
 `main:app` tells Uvicorn to load the variable `app` from `main.py`. The reload flag restarts the server when Python files change. Stop it with Ctrl+C.
+
+## Browser demo
+
+Open [the BankFlow page](http://127.0.0.1:8000/) after starting Uvicorn. Create an account to fill in its ID automatically, or enter the ID of an existing account. Use the buttons to check the balance, view history, deposit, or withdraw. Enter amounts in whole rupees. The result displays balances and transaction amounts in paise.
 
 ## Swagger UI walkthrough and examples
 

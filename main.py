@@ -1,5 +1,8 @@
 # closing releases a connection when we leave a with block
 from contextlib import closing
+# pathlib locates the page and fileresponse sends it to the browser
+from pathlib import Path as FilePath
+from fastapi.responses import FileResponse
 # fastapi routes requests and httpexception sends an error response
 from fastapi import FastAPI, HTTPException, Path
 # pydantic checks the json body before the endpoint runs
@@ -14,6 +17,12 @@ MAX_PAISE = 2**63 - 1
 
 # fastapi calls this regular function before accepting requests
 app.router.add_event_handler("startup", initialize_database)
+
+
+# serve the browser page without listing it as a banking endpoint in swagger
+@app.get("/", include_in_schema=False)
+def home():
+    return FileResponse(FilePath(__file__).with_name("index.html"), media_type="text/html")
 
 
 class AccountInput(BaseModel):
