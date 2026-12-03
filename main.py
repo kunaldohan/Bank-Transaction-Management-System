@@ -7,8 +7,8 @@ from fastapi.responses import FileResponse
 from fastapi import FastAPI, HTTPException, Path
 # pydantic checks the json body before the endpoint runs
 from pydantic import BaseModel, Field, field_validator
-# database.py opens connections and sets up the tables
-from database import get_connection, initialize_database
+# database.py sets up sqlite and encrypts and decrypts names
+from database import decrypt_name, encrypt_name, get_connection, initialize_database
 
 app = FastAPI(title="BankFlow API", redoc_url=None)
 
@@ -53,7 +53,10 @@ def find_account(conn, account_id):
     ).fetchone()
     if account is None:
         raise HTTPException(status_code=404, detail="Account not found")
-    return dict(account)
+    details = dict(account)
+    # return the readable name while keeping ciphertext in sqlite
+    details["name"] = decrypt_name(details["name"])
+    return details
 
 
 # this decorator connects post requests at /accounts to this function
@@ -62,7 +65,7 @@ def create_account(body: AccountInput):
     # the inner with commits on success or rolls back if an error escapes
     with closing(get_connection()) as conn, conn:
         # sqlite supplies the id and the default zero balance
-        cursor = conn.execute("INSERT INTO accounts (name) VALUES (?)", (body.name,))
+        cursor = conn.execute("INSERT INTO accounts (name) VALUES (?)", (encrypt_name(body.name),))
         return find_account(conn, cursor.lastrowid)
 
 

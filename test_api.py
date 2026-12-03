@@ -1,5 +1,8 @@
 # pytest supplies fixtures and can run the same test with different inputs
 import pytest
+# closing releases test connections and token_bytes provides a temporary key
+from contextlib import closing
+from secrets import token_bytes
 # testclient sends requests to fastapi in the test process
 from fastapi.testclient import TestClient
 # these imports give us the database setting and the app to test
@@ -11,6 +14,9 @@ from main import app
 def client(tmp_path, monkeypatch):
     # each test gets its own database and pytest restores the setting afterward
     monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "bank.db")
+    key_path = tmp_path / "bankflow.key"
+    key_path.write_bytes(token_bytes(32))
+    monkeypatch.setattr(database, "KEY_PATH", key_path)
     # entering this block runs startup before we send any requests
     with TestClient(app) as test_client:
         yield test_client
@@ -37,6 +43,44 @@ def test_get_account(client, account_url):
     assert response.status_code == 200
     assert response.json()["name"] == "Asha Rao"
     assert response.json()["balance_paise"] == 0
+
+
+def test_names_are_encrypted(client):
+    # identical names have different ciphertext because each gets a fresh nonce
+    for _ in range(2):
+        assert client.post("/accounts", json={"name": "Asha Rao"}).status_code == 201
+    with closing(database.get_connection()) as conn:
+        names = conn.execute("SELECT name FROM accounts ORDER BY id").fetchall()
+    assert isinstance(names[0]["name"], bytes)
+    assert b"Asha Rao" not in names[0]["name"]
+    assert names[0]["name"] != names[1]["name"]
+    assert client.get("/accounts/1").json()["name"] == "Asha Rao"
+
+
+def test_existing_database_is_upgraded(tmp_path, monkeypatch):
+    # simulate a database from before encryption with an existing balance
+    monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "bank.db")
+    key_path = tmp_path / "bankflow.key"
+    key_path.write_bytes(token_bytes(32))
+    monkeypatch.setattr(database, "KEY_PATH", key_path)
+    with closing(database.get_connection()) as conn, conn:
+        conn.execute("CREATE TABLE accounts (id INTEGER PRIMARY KEY, name TEXT, balance INTEGER)")
+        conn.execute("INSERT INTO accounts VALUES (1, 'Asha Rao', 100)")
+
+    # startup upgrades the name and a second startup can still decrypt it
+    for _ in range(2):
+        with TestClient(app) as test_client:
+            assert test_client.get("/accounts/1").json() == {
+                "id": 1, "name": "Asha Rao", "balance_paise": 100
+            }
+        with closing(database.get_connection()) as conn:
+            assert isinstance(conn.execute("SELECT name FROM accounts").fetchone()["name"], bytes)
+
+    # changing the key must fail startup instead of mixing keys in one database
+    key_path.write_bytes(token_bytes(32))
+    with pytest.raises(RuntimeError, match="Cannot decrypt account names"):
+        with TestClient(app):
+            pass
 
 
 def test_deposit(client, account_url):

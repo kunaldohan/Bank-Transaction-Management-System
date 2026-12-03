@@ -36,7 +36,7 @@ The app creates `bank.db` in the project folder at startup.
 
 | Table | Columns |
 | --- | --- |
-| `accounts` | `id` INTEGER primary key, `name` TEXT, `balance` INTEGER paise starting at 0 |
+| `accounts` | `id` INTEGER primary key, `name` encrypted bytes, `balance` INTEGER paise starting at 0 |
 | `transactions` | `id` INTEGER primary key, `account_id` INTEGER foreign key to `accounts.id`, `type` TEXT (`deposit` or `withdrawal`), `amount` INTEGER paise, `created_at` TEXT (UTC timestamp) |
 
 One account can have many transactions. Each transaction belongs to one account. SQLite checks foreign keys on each connection.
@@ -64,6 +64,7 @@ python --version
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+python -c "from secrets import token_bytes; open('bankflow.key', 'xb').write(token_bytes(32))"
 python -m uvicorn main:app --reload
 ```
 
@@ -71,8 +72,11 @@ If PowerShell blocks activation, use the virtual environment's Python directly.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -c "from secrets import token_bytes; open('bankflow.key', 'xb').write(token_bytes(32))"
 .\.venv\Scripts\python.exe -m uvicorn main:app --reload
 ```
+
+Run the key generation command once in the project folder. It creates a private 32-byte key and refuses to overwrite an existing key. Keep using the same key for the same database. Keep a private backup of the key separately from any database backup. Startup upgrades names in older databases while preserving account IDs, balances and history.
 
 `main:app` tells Uvicorn to load the variable `app` from `main.py`. The reload flag restarts the server when Python files change. Stop it with Ctrl+C.
 
@@ -112,6 +116,10 @@ If you skipped activation, run `.\.venv\Scripts\python.exe -m pytest -q`. Pytest
 ## Security considerations
 
 The queries use `?` placeholders so SQLite treats supplied values as data. Validation rejects malformed amounts and IDs, and explicit transactions keep each successful balance change paired with a history row. Run the app on localhost with fictional data.
+
+The app uses AES-256-GCM from the `cryptography` package to encrypt customer names before writing them to SQLite. Each name gets a fresh random nonce, which is stored with the ciphertext. The library checks the ciphertext during decryption. The key lives in `bankflow.key`, which Git ignores. A copy of the database alone cannot reveal the encrypted names without the key. Old database copies created before the upgrade can still contain plaintext names.
+
+Balances and transaction history are readable in SQLite. The API returns decrypted names and uses local HTTP. Anyone who can reach the API can access accounts by ID.
 
 ## Project limitations
 
